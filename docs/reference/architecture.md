@@ -9,6 +9,13 @@ interchangeable providers.
 
 It is a living reference. Decisions here are directional, not final.
 
+## Settled direction
+
+- **Umbrella org.** All three products (MyDocs, Artiste, Raccord) move under one new GitHub org, as separate repos, rebuilt clean.
+- **Rust core everywhere.** Each product's core is rebuilt in Rust, replacing the current Python. Rationale: tight frontend ↔ app-server ↔ file-processing loops (especially processing many Markdown files) are where Rust's speed and no-GC efficiency pay off over Python. The Python that survives is only delegated ML compute (see Rust vs Python).
+- **One shared frontend approach.** Every app's front end is built with the same library and approach (`ui-core` + `design-system`), configured per product.
+- **The three doors.** Each Rust core is reachable three ways: in-process IPC commands (the "direct calls"), HTTP/REST, and MCP.
+
 ## Guiding principle: define the contract, not the transport
 
 The UI must connect to data **agnostically**, through an interfaced provider. The
@@ -47,6 +54,12 @@ MCP. Three thin transport crates each expose it differently:
 └───────────────┘        └──────────────────┘       └──────────────────┘
 ```
 
+The three doors, named precisely:
+
+- **In-process / IPC commands** — the "direct calls." In Tauri these are **Tauri commands**, called from the frontend with `invoke("cmd", args)` over Tauri's IPC bridge. Frontend webview and Rust core are the *same OS process*: no network, no socket. Arguments are still serialized (typed/JSON), so it is fast in-process message passing, not a zero-cost function call — but it skips the whole network stack, which is why it beats HTTP.
+- **HTTP / REST** — out-of-process, over the network (an **Axum** server). Slower per call, but reachable from a browser, another machine, or the cloud.
+- **MCP** — the agent-facing door (stdio or HTTP transport), exposing the core as tools for Claude/agents.
+
 Each door is ~20 lines of glue: deserialize a request, call a domain function,
 serialize the result. One binary can host all three doors at once (desktop:
 Tauri webview + a local Axum port + MCP, all sharing the core); a headless cloud
@@ -81,9 +94,12 @@ Frontend mirrors this:
 
 ```
 packages/
-  ui-core/         ← same UI implementation, components, interaction
-                     strategies, the DataProvider client. One codebase.
-  design-system/   ← Raccord-derived UI kit / interaction model
+  provider-contract/ ← the generated typed UI↔core seam (language-agnostic)
+  ui-core/         ← Raccord-derived: tiling panes, editor registry, modes,
+                     faces viewer, conversation/approval primitives, the
+                     DataProvider client. One codebase.
+  design-system/   ← Artiste-derived: tiered tokens + component schema.
+                     The config/theme layer ui-core consumes.
     ↑ configured per product by
   <product> theme  ← same design-system implementation, different
                      configuration (tokens, theme). NOT different code.
@@ -101,12 +117,14 @@ multi-install below for why).
 
 ## Rust vs Python — where each belongs
 
-Rust owns everything latency- or correctness-sensitive: file representation,
-parsing, caching, indexing, search, the app-server, the MCP server, auth,
-ownership, domain logic.
+Decision: the **core of all three products is rebuilt in Rust**, replacing the
+current Python. Rust owns everything latency- or correctness-sensitive: file
+representation, Markdown processing, parsing, caching, indexing, search, the
+app-server, the MCP server, auth, ownership, domain logic — and, for Artiste, the
+compile/spec pipeline (matter → semantic → node-tree) that is Python today.
 
-Python earns its place only for actual ML/AI **compute** that lives in the Python
-ecosystem:
+Python does **not** disappear entirely — but it survives only as delegated ML/AI
+**compute** that lives in the Python ecosystem, behind a service boundary:
 
 - Running or fine-tuning custom models (PyTorch, diffusers, transformers)
 - ComfyUI (already Python) — talk to it as a service, do not rewrite it
@@ -119,7 +137,10 @@ Rules of thumb:
 - Calling a hosted LLM API → **Rust** (no Python needed; it is just an HTTP client)
 
 For MyDocs specifically: likely **zero Python** unless/until local models are run.
-For Artiste: ComfyUI forces Python into the picture, but as a delegated service.
+For Artiste: the Rust rewrite replaces the Python *core* (orchestration + compile
+pipeline), but **ComfyUI stays Python** — it is a model-execution engine, not
+business logic, so the Rust core delegates to it as an external service over HTTP.
+Rust replaces the Python core, not the Python model runtime.
 
 ## Multi-install strategy: multiple instances, shared libraries
 
@@ -177,10 +198,31 @@ packages** (`provider-contract`, `ui-core`, `design-system`, `auth`, `core-core`
 where each app stays independently runnable and deployable. Do **not** fuse them
 into a single program — that couples three release cycles and failure modes.
 
-Highest-leverage unifications:
+Because all three cores are now Rust, the suite has **two** shared spines, not one:
 
-- **Raccord's UI as the shared frontend paradigm** — one interaction model for agent ↔ human experiences, adopted by all three via `ui-core` + per-product design-system config.
-- **Artiste designing the suite's UI** — a *design-time* input (produces Figma / markdown UI specs), not a runtime dependency of the other apps.
+- **Rust `core-core`** — shared file/domain foundation for all three products (restored as a true suite spine now that none is Python).
+- **The frontend trio** — `provider-contract` (the generated typed seam), `ui-core` (the interaction primitives), `design-system` (the token/config layer).
+
+Highest-leverage unifications, informed by reviewing the existing projects:
+
+- **`ui-core` = Raccord's UI paradigm, refactored around the DataProvider seam.** Raccord already proves the interaction model (tiling panes, editor-registry dispatch, mode = layout + query, "faces" viewer, conversation-as-peer-pane with pinned questions / option replies / derived approval bar). But Raccord's code fuses generic shell concerns with its domain and calls its backend directly — it has **no data-layer seam**. Extracting `ui-core` means introducing exactly the `DataProvider` seam Raccord skipped. Same seam as MyDocs (issue #1) — one design serves both.
+- **`design-system` = Artiste's token/component model as the config layer.** Artiste's tiered tokens (`palette → semantic → roles → state → sizing`, Light/Dark as modes on the roles collection) and four-block component schema (Properties / Structure / Style [token-refs only] / Behaviour) are the strongest candidate for how `ui-core` gets *themed per product*. Caveat: Artiste's design-side authoring agents are largely documented-but-unbuilt, and `roles.py` vs `design-token.md` disagree on whether the roles tier is active — adopt the *model* as spec, treat its docs as ahead of its code.
+- **Artiste designing the suite's UI** — a *design-time* input (produces reviewed UI specs), not a runtime dependency of the other apps. The durable "markdown representation of UI" worth adopting is Artiste's *import/analysis* workflow (reverse-engineer a real app into a reviewed markdown blueprint — e.g. a mermaid nav tree + capture list — before rebuilding), not its retired screen-DSL.
+
+## Prior art in my own projects (convergence worth trusting)
+
+Reviewing Raccord, Artiste, and workspace_aube surfaced a pattern all three landed
+on independently — strong evidence it is the right spine:
+
+- **Files on disk are the contract / source of truth.** Raccord's "truth bus" (*if it's on screen, it's on disk*; agents drive the UI by writing YAML, a watcher → SSE → refetch animates it). Artiste's "files-as-the-interface" (Claude writes YAML/matter to disk, passes only *paths* to MCP tools; the server handles heavy content). workspace_aube's committed `*_docs` repo + `contracts.md` as the coordination record. → Validates the Rust `core-core` as filesystem authority; UI and tools are thin, swappable layers over the files.
+- **MCP-server-as-a-door + a shared, port-owned stateful service.** Artiste runs one persistent per-machine design MCP daemon with a bridge that *fails loudly on ambiguous targets*. This is the concrete example of the "one legitimate shared service" from the multi-install decision — expensive/stateful, delegated to; business logic stays embedded per-product.
+- **One contract, N dumb renderers.** Artiste compiles matter → node-tree (pure, unit-tested) then feeds Figma / raster / ComfyUI renderers that know no semantics. Same "define the contract, not the transport" principle applied to rendering.
+
+Lessons to *fix*, not copy, from workspace_aube:
+
+- Its shared schema is **hand-mirrored across repos, so it drifts** — replace with the generated/published `provider-contract` package.
+- The workspace root is **untracked**, so loose files accumulate — commit the workspace root (at least CLAUDE.md + scripts + contracts) or keep it rigorously empty.
+- **Mixed remote ownership** (one repo on a personal remote, the rest org-owned) — put the whole suite under one org from day one.
 
 ## Next concrete steps
 
