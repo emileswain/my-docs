@@ -1,6 +1,7 @@
 import { GroupSelector } from './GroupSelector';
 import { SubProjectSelector } from './SubProjectSelector';
 import { SubProjectIconBar } from './SubProjectIconBar';
+import { PathFinder } from './PathFinder';
 import type { ProjectGroup, SubProject } from '../../types';
 
 interface NavigationProps {
@@ -81,8 +82,9 @@ export function Navigation({
         )}
       </div>
 
-      {/* Theme Toggle and Settings */}
+      {/* Clipboard path finder, Theme Toggle and Settings */}
       <div className="flex items-center space-x-2 flex-shrink-0">
+        <PathFinder />
         <button
           onClick={onThemeToggle}
           className="p-2 rounded focus:outline-none focus:ring-2"

@@ -55,6 +55,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             // data reads (ported from Flask routes)
             commands::get_groups,
+            commands::find_relative_path,
             commands::get_settings,
             commands::update_settings,
             commands::get_file_type_groups,

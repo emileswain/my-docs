@@ -44,6 +44,51 @@ pub fn get_groups() -> Vec<Value> {
     store::groups()
 }
 
+/// Find every project that contains a given project-relative path.
+///
+/// Given something like `docs/reference/file.md` (as copied from an editor or
+/// a Claude Code listing), check each subproject's root for that file and
+/// return one match per project that actually has it, with the group/sub slugs
+/// needed to build a deep link and open it. A leading `./` or `/` is tolerated.
+#[tauri::command]
+pub async fn find_relative_path(rel: String) -> Result<Value, String> {
+    run_blocking(move || {
+        let rel = rel.trim().trim_start_matches("./").trim_start_matches('/');
+        if rel.is_empty() {
+            return Ok(json!([]));
+        }
+        let mut matches = Vec::new();
+        for group in store::groups() {
+            let group_slug = group.get("slug").and_then(|v| v.as_str()).unwrap_or("");
+            let group_title = group.get("title").and_then(|v| v.as_str()).unwrap_or("");
+            let subs = group.get("subprojects").and_then(|s| s.as_array());
+            if let Some(subs) = subs {
+                for sp in subs {
+                    let path = sp.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                    if path.is_empty() {
+                        continue;
+                    }
+                    let full = Path::new(path).join(rel);
+                    if full.is_file() {
+                        matches.push(json!({
+                            "groupSlug": group_slug,
+                            "groupTitle": group_title,
+                            "subSlug": sp.get("slug").and_then(|v| v.as_str()).unwrap_or(""),
+                            "subTitle": sp.get("title").and_then(|v| v.as_str()).unwrap_or(""),
+                            "projectPath": path,
+                            "fullPath": full.to_string_lossy(),
+                            "name": full.file_name().and_then(|n| n.to_str()).unwrap_or(""),
+                            "relPath": rel,
+                        }));
+                    }
+                }
+            }
+        }
+        Ok(json!(matches))
+    })
+    .await
+}
+
 /// GET /api/settings -> merged settings object.
 #[tauri::command]
 pub fn get_settings() -> Value {
