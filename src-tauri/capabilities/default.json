@@ -12,6 +12,7 @@
     "opener:default",
     "opener:allow-open-url",
     "window-state:default",
-    "deep-link:default"
+    "deep-link:default",
+    "clipboard-manager:allow-read-text"
   ]
 }

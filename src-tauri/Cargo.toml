@@ -33,6 +33,9 @@ tauri-plugin-deep-link = "2"
 # Ensures a single running instance and forwards a second launch's args
 # (incl. deep-link URLs on Windows/Linux) to it.
 tauri-plugin-single-instance = "2"
+# Native clipboard read/write — lets the path finder read the clipboard
+# without the webview's paste-permission prompt.
+tauri-plugin-clipboard-manager = "2"
 
 # --- serialization ---
 serde = { version = "1", features = ["derive"] }

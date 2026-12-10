@@ -1,6 +1,7 @@
 import { useState, useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { invoke } from '@tauri-apps/api/core';
+import { readText } from '@tauri-apps/plugin-clipboard-manager';
 
 /**
  * Top-bar button that resolves a project-relative path sitting on the
@@ -65,7 +66,7 @@ export function PathFinder() {
 
     let text = '';
     try {
-      text = await navigator.clipboard.readText();
+      text = (await readText()) ?? '';
     } catch {
       setError('Could not read the clipboard.');
       setLoading(false);
@@ -121,13 +122,13 @@ export function PathFinder() {
         >
           <div
             className="px-3 py-2 text-xs"
-            style={{ borderBottom: '1px solid var(--border-primary)', color: 'var(--text-tertiary)' }}
+            style={{
+              borderBottom: '1px solid var(--border-primary)',
+              color: 'var(--text-secondary)',
+              wordBreak: 'break-all',
+            }}
           >
-            {query ? (
-              <>Clipboard path: <span style={{ color: 'var(--text-secondary)' }}>{query}</span></>
-            ) : (
-              'Clipboard path finder'
-            )}
+            {query || 'Clipboard path finder'}
           </div>
 
           <div className="py-1">
@@ -142,7 +143,7 @@ export function PathFinder() {
                 <button
                   key={m.fullPath}
                   onClick={() => openMatch(m)}
-                  className="w-full text-left px-3 py-2 flex flex-col"
+                  className="w-full text-left px-3 py-2 flex flex-col gap-0.5"
                   style={{ transition: 'background-color 0.15s' }}
                   onMouseEnter={(e) => (e.currentTarget.style.backgroundColor = 'var(--surface-panel-hover)')}
                   onMouseLeave={(e) => (e.currentTarget.style.backgroundColor = 'transparent')}
@@ -151,14 +152,14 @@ export function PathFinder() {
                     <i className="fas fa-folder-open mr-2" style={{ color: 'var(--accent-primary)' }} />
                     {m.groupTitle} / {m.subTitle}
                   </span>
-                  <span className="truncate text-xs" style={{ color: 'var(--text-tertiary)' }}>
+                  <span className="text-xs" style={{ color: 'var(--text-tertiary)', wordBreak: 'break-all' }}>
                     {m.relPath}
                   </span>
                 </button>
               ))
             ) : (
               <div className="px-3 py-3" style={{ color: 'var(--text-tertiary)' }}>
-                No project contains <span style={{ color: 'var(--text-secondary)' }}>{query}</span>
+                Not found in any project.
               </div>
             )}
           </div>

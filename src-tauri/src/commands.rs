@@ -44,31 +44,56 @@ pub fn get_groups() -> Vec<Value> {
     store::groups()
 }
 
-/// Find every project that contains a given project-relative path.
+/// Find every project that contains a path copied to the clipboard.
 ///
-/// Given something like `docs/reference/file.md` (as copied from an editor or
-/// a Claude Code listing), check each subproject's root for that file and
-/// return one match per project that actually has it, with the group/sub slugs
-/// needed to build a deep link and open it. A leading `./` or `/` is tolerated.
+/// The input is forgiving: a plain project-relative path (`docs/reference/f.md`),
+/// a project-prefixed one (`aube_mobile/docs/reference/f.md`), or even a GitHub
+/// URL / path fragment with a multi-segment branch
+/// (`https://github.com/org/aube_mobile/blob/feat/141-x/docs/reference/f.md`
+/// or `aube_mobile/blob/feat/141-x/docs/reference/f.md`).
+///
+/// Rather than guess where the noise ends, we treat the input as a sequence of
+/// path segments and, for each project, find the LONGEST trailing run of those
+/// segments that is an actual file under the project root. That strips any
+/// leading org/repo/`blob`/branch segments automatically, since they don't
+/// exist as folders under the project root. Returns one match per project.
 #[tauri::command]
 pub async fn find_relative_path(rel: String) -> Result<Value, String> {
     run_blocking(move || {
-        let rel = rel.trim().trim_start_matches("./").trim_start_matches('/');
-        if rel.is_empty() {
+        // Drop a scheme://host prefix if the input is a URL.
+        let mut cleaned = rel.trim().to_string();
+        if let Some(idx) = cleaned.find("://") {
+            let after = &cleaned[idx + 3..];
+            cleaned = after.splitn(2, '/').nth(1).unwrap_or("").to_string();
+        }
+        // Normalise separators and drop leading ./ and / and empty segments.
+        let segments: Vec<&str> = cleaned
+            .trim_start_matches("./")
+            .split('/')
+            .filter(|s| !s.is_empty() && *s != "." && *s != "..")
+            .collect();
+        if segments.is_empty() {
             return Ok(json!([]));
         }
+
         let mut matches = Vec::new();
         for group in store::groups() {
             let group_slug = group.get("slug").and_then(|v| v.as_str()).unwrap_or("");
             let group_title = group.get("title").and_then(|v| v.as_str()).unwrap_or("");
-            let subs = group.get("subprojects").and_then(|s| s.as_array());
-            if let Some(subs) = subs {
-                for sp in subs {
-                    let path = sp.get("path").and_then(|v| v.as_str()).unwrap_or("");
-                    if path.is_empty() {
-                        continue;
-                    }
-                    let full = Path::new(path).join(rel);
+            let subs = match group.get("subprojects").and_then(|s| s.as_array()) {
+                Some(s) => s,
+                None => continue,
+            };
+            for sp in subs {
+                let path = sp.get("path").and_then(|v| v.as_str()).unwrap_or("");
+                if path.is_empty() {
+                    continue;
+                }
+                let root = Path::new(path);
+                // Longest trailing sub-path first: start index 0, then 1, ...
+                for start in 0..segments.len() {
+                    let candidate = segments[start..].join("/");
+                    let full = root.join(&candidate);
                     if full.is_file() {
                         matches.push(json!({
                             "groupSlug": group_slug,
@@ -78,8 +103,9 @@ pub async fn find_relative_path(rel: String) -> Result<Value, String> {
                             "projectPath": path,
                             "fullPath": full.to_string_lossy(),
                             "name": full.file_name().and_then(|n| n.to_str()).unwrap_or(""),
-                            "relPath": rel,
+                            "relPath": candidate,
                         }));
+                        break; // longest match for this project wins
                     }
                 }
             }
