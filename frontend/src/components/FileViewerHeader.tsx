@@ -11,6 +11,8 @@ interface FileViewerHeaderProps {
   isTestReport?: boolean;
   notesVisible?: boolean;
   onToggleNotes?: () => void;
+  onRefresh?: () => void;
+  refreshState?: 'idle' | 'refreshing' | 'done';
 }
 
 export function FileViewerHeader({
@@ -26,7 +28,12 @@ export function FileViewerHeader({
   isTestReport = false,
   notesVisible = false,
   onToggleNotes,
+  onRefresh,
+  refreshState = 'idle',
 }: FileViewerHeaderProps) {
+  const refreshIcon =
+    refreshState === 'refreshing' ? 'spinner fa-spin' : refreshState === 'done' ? 'check' : 'arrows-rotate';
+  const refreshDone = refreshState === 'done';
   return (
     <div
       className="px-6"
@@ -59,7 +66,24 @@ export function FileViewerHeader({
             {currentHeading}
           </p>
         </div>
-        <div className="ml-4 flex-shrink-0 flex gap-2">
+        <div className="ml-4 flex-shrink-0 flex gap-2 items-center">
+          {onRefresh && fileName && (
+            <button
+              onClick={onRefresh}
+              disabled={refreshState === 'refreshing'}
+              className="px-3 py-1 text-sm rounded"
+              style={{
+                backgroundColor: refreshDone ? 'var(--accent-primary)' : 'var(--accent-secondary)',
+                color: refreshDone ? 'white' : 'var(--text-primary)',
+                transition: 'background-color 0.15s',
+                cursor: refreshState === 'refreshing' ? 'wait' : 'pointer',
+              }}
+              title="Reload this file from disk (⌘R / Ctrl+R)"
+            >
+              <i className={`fas fa-${refreshIcon} mr-1`}></i>
+              {refreshDone ? 'Updated' : 'Refresh'}
+            </button>
+          )}
           {isDirty && onSave && (
             <button
               onClick={onSave}

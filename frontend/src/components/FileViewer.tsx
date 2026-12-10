@@ -1,4 +1,4 @@
-import { useRef, useState, useEffect, useMemo } from 'react';
+import { useRef, useState, useEffect, useMemo, useCallback } from 'react';
 import { detectTestReport } from '../testreports';
 import { useProjectStore } from '../store/useProjectStore';
 import { useAppStore } from '../store/useAppStore';
@@ -28,10 +28,13 @@ export function FileViewer({ contentAreaRef, onHistoryLoad, onNavigate }: FileVi
   const [isSaving, setIsSaving] = useState(false);
   const [fullscreenMermaid, setFullscreenMermaid] = useState<string | null>(null);
 
+  const [refreshState, setRefreshState] = useState<'idle' | 'refreshing' | 'done'>('idle');
+
   const currentFile = useProjectStore((state) => state.currentFile);
   const currentFileName = useProjectStore((state) => state.currentFileName);
   const currentFileContent = useProjectStore((state) => state.currentFileContent);
   const currentProject = useProjectStore((state) => state.currentProject);
+  const setCurrentFile = useProjectStore((state) => state.setCurrentFile);
 
   const showRaw = useAppStore((state) => state.showRaw);
   const setShowRaw = useAppStore((state) => state.setShowRaw);
@@ -110,6 +113,35 @@ export function FileViewer({ contentAreaRef, onHistoryLoad, onNavigate }: FileVi
   const handleSaveClick = () => {
     editorRef.current?.triggerSave();
   };
+
+  // Re-fetch the current file from disk, replacing the cached content. Guarded
+  // against clobbering unsaved edits in the raw editor.
+  const isEditingDirty = isDirty && showRaw && canEdit;
+  const handleRefresh = useCallback(async () => {
+    if (!currentFile || !currentFileName || isEditingDirty) return;
+    setRefreshState('refreshing');
+    try {
+      const content = await fileService.fetchFileContent(currentFile);
+      setCurrentFile(currentFile, currentFileName, content);
+      setRefreshState('done');
+      setTimeout(() => setRefreshState('idle'), 1500);
+    } catch (error) {
+      console.error('Failed to refresh file:', error);
+      setRefreshState('idle');
+    }
+  }, [currentFile, currentFileName, isEditingDirty, setCurrentFile]);
+
+  // Cmd/Ctrl+R reloads the open file instead of the whole webview.
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key.toLowerCase() === 'r') {
+        e.preventDefault();
+        handleRefresh();
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [handleRefresh]);
 
   const renderContent = () => {
     if (!currentFileContent) return null;
@@ -196,6 +228,8 @@ export function FileViewer({ contentAreaRef, onHistoryLoad, onNavigate }: FileVi
         isTestReport={isTestReport}
         notesVisible={notesPanelVisible}
         onToggleNotes={() => setNotesPanelVisible(!notesPanelVisible)}
+        onRefresh={handleRefresh}
+        refreshState={refreshState}
       />
 
       <div
