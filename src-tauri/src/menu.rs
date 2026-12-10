@@ -33,6 +33,21 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
         .quit()
         .build()?;
 
+    // Edit menu. Without these predefined items the webview has no Cut/Copy/
+    // Paste/Select-All accelerators on macOS (Cmd+C/V/X/A) — selecting text and
+    // pressing Copy silently does nothing — because the OS routes clipboard
+    // shortcuts through this menu's standard roles. The predefined items also
+    // give the right accelerators on Windows/Linux (Ctrl+C/V/X/A).
+    let edit_menu = SubmenuBuilder::new(app, "Edit")
+        .undo()
+        .redo()
+        .separator()
+        .cut()
+        .copy()
+        .paste()
+        .select_all()
+        .build()?;
+
     let engine_menu = SubmenuBuilder::new(app, "Engine")
         .item(&restart)
         .item(&show)
@@ -49,6 +64,7 @@ pub fn build(app: &AppHandle) -> tauri::Result<Menu<Wry>> {
 
     MenuBuilder::new(app)
         .item(&app_menu)
+        .item(&edit_menu)
         .item(&engine_menu)
         .item(&view_menu)
         .build()
