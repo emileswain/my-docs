@@ -29,7 +29,8 @@ For more detailed documentation, see [docs/README.md](docs/README.md), and
 - Live filesystem watching with incremental, per-folder tree updates
 - Tree-view navigation of a Markdown document's headings
 - Groups of projects, per-project watches, favourites, an image viewer
-- `mydocs://` deep links that open a file in the right project (see below)
+- Open a file from a link — `mydocs://` deep links and clickable
+  `http://mydocs.localhost:6090/…` links (see below)
 - A top-bar clipboard path finder: copy a relative path, find it across projects
 - Dark / light theming
 
@@ -68,26 +69,72 @@ Produces a bundle under `src-tauri/target/release/bundle/` — on macOS a
 `my-docs.app` and a `.dmg`. Install by copying the `.app` into `/Applications`.
 Equivalent to `npm run tauri -- build`.
 
-## `mydocs://` deep links
+## Opening files from a link
 
-The app registers the `mydocs://` URL scheme. A link names a **project** by its
-name/folder, followed by a path relative to that project's root:
+my-docs resolves a link to a specific file, switches to the right project, and
+opens it. There are two link forms — same addressing, different transport.
+
+### How a path is resolved
+
+The part after the host is a **project** followed by a path relative to that
+project's root:
+
+```
+<project>/<relative/path/to/file.md>
+```
+
+The project is matched loosely — case-insensitively and ignoring separators —
+against each project's slug, folder name, and title, so `aube_device`,
+`aube-device`, and `AubeDevice` all resolve to the same project. Matching is
+forgiving about the rest, too: it finds the **longest trailing sub-path that
+actually exists** under a project root, so these all open the same file:
+
+```
+aube_mobile/docs/reference/file.md
+aube_mobile/blob/feat/141-device-settings/docs/reference/file.md   # GitHub blob URL fragment
+/Users/you/Work/aube_mobile/docs/reference/file.md                 # absolute path
+```
+
+If nothing matches, the link reports that the file/project was not found.
+
+### `mydocs://` deep links (custom scheme)
+
+The app registers the `mydocs://` URL scheme:
 
 ```
 mydocs://<project>/<relative/path/to/file.md>
 ```
 
-For example `mydocs://aube_device/docs/reference/file.md` opens
-`docs/reference/file.md` in the `aube_device` project. The project name is
-matched case-insensitively against each project's slug, folder name, and title
-(so `aube_device`, `aube-device`, and `AubeDevice` all resolve). If no project
-matches, the app reports "project not found".
-
-Test one from a terminal:
+e.g. `mydocs://aube_device/docs/reference/file.md`. Clickable in most GUI apps
+(browsers, editors, chat). Test from a terminal:
 
 ```bash
-open "mydocs://<project>/<relative/path>"
+open "mydocs://aube_device/docs/reference/file.md"
 ```
+
+Note: most **terminals** don't make custom-scheme links clickable — use the
+http form below there, or `open "mydocs://…"`.
+
+### `http://mydocs.localhost:6090/…` links (local server)
+
+While the app is running it serves a loopback HTTP endpoint on port **6090**.
+The URL path is the file path:
+
+```
+http://mydocs.localhost:6090/<project>/<relative/path/to/file.md>
+```
+
+e.g. `http://mydocs.localhost:6090/aube_mobile/docs/reference/file.md`. Because
+it's an `http://` link it's **clickable in terminals** (and everywhere else),
+which is the main reason to prefer it when pasting links into tool output.
+`mydocs.localhost` resolves to 127.0.0.1 automatically (reserved `*.localhost`
+TLD), so no hosts-file or certificate setup is needed. The server is loopback
+only and this form only works while my-docs is running.
+
+This is the local stand-in for the cloud launcher page that apps like Figma use
+to bounce a web link into their desktop app (see
+[docs/reference/architecture.md](docs/reference/architecture.md), the HTTP
+"door").
 
 ## Data
 
