@@ -1,197 +1,122 @@
-# Doc Viewer
+# my-docs
 
-A project-based document viewer for browsing the Markdown, JSON, and YAML files across your projects on your file system.
+A project-based document viewer for browsing the Markdown, JSON, YAML, and XML
+files across all your projects on your filesystem — as a native desktop app.
 
-A simple React frontend handles file navigation and viewing, backed by a Python (Flask) server that reads the filesystem and leaves room for future LLM integration.
+It's a [Tauri](https://tauri.app) app: a Rust core does the filesystem work
+(scanning, watching, parsing) and a React + TypeScript frontend renders it. The
+frontend talks to the Rust core directly over Tauri's `invoke()` IPC — there is
+no HTTP server and no browser involved.
 
 ## Why
 
-I was using MkDocs to review Markdown files but needed some extra functionality — chiefly, being able to review docs across multiple projects without spinning up a separate server for each. So I got Claude to write this for me.
-
-It started out cramming nearly everything into one massive file. It worked, but it needed taming — so the codebase is now organised around a clean separation of concerns (see [Architecture](#architecture) below).
+I was using MkDocs to review Markdown files but needed to review docs across
+multiple projects without spinning up a separate server for each. This started
+life as a Flask + React web app; it's since been rebuilt as an all-Rust/Tauri
+desktop app. (The old Flask lineage is preserved on the `archive/flask-*` git
+tags.)
 
 ## Documentation
 
-For more detailed documentation, see [docs/README.md](docs/README.md).
+For more detailed documentation, see [docs/README.md](docs/README.md), and
+[docs/reference/architecture.md](docs/reference/architecture.md) for the
+"three doors" (Tauri / HTTP / MCP) architecture direction.
 
 ## Features
 
-- Web-based file browser with real-time file system monitoring via SSE
-- Support for markdown, JSON, and YAML files
-- Tree-view content navigation for markdown files
-- Multiple project management
-- Modern React + TypeScript frontend with component-based architecture
-- Flask REST API backend
-- Tailwind CSS with custom theming (dark/light mode)
-- Separation of concerns following React best practices
-
-## Architecture
-
-- **Frontend**: React + TypeScript + Vite (port 3030 in development)
-- **Backend**: Flask API server (port 6060)
-- **State Management**: Zustand (separate stores for UI and data)
-- **Development**: Vite proxy forwards `/api` requests to Flask
-- **Production**: Flask serves pre-built React static files from `static/dist/`
+- Native desktop app — no server, no browser
+- Browse Markdown, JSON, YAML, `.mmd`, and XML (incl. JUnit) across many projects
+- Live filesystem watching with incremental, per-folder tree updates
+- Tree-view navigation of a Markdown document's headings
+- Groups of projects, per-project watches, favourites, an image viewer
+- `mydocs://` deep links that open a file in the right project (see below)
+- A top-bar clipboard path finder: copy a relative path, find it across projects
+- Dark / light theming
 
 ## Prerequisites
 
-- [uv](https://github.com/astral-sh/uv) - Fast Python package installer
-- [Node.js](https://nodejs.org/) - For React frontend
+- [Node.js](https://nodejs.org/) — frontend build + Tauri CLI
+- [Rust](https://rustup.rs/) — the app core (stable toolchain)
+- Platform toolchain for Tauri (on macOS, Xcode command-line tools)
 
-## Installation
+## Install dependencies
 
 ```bash
-# Install all dependencies (Python + Node.js)
 make install
 ```
 
-This will:
-- Create Python virtual environment with uv
-- Install Python dependencies (Flask, flask-cors, watchdog, etc.)
-- Install Node.js dependencies for React frontend (Vite, React, Tailwind, etc.)
+This installs the root JS deps (the Tauri CLI) and the frontend deps.
 
 ## Usage
 
-### Quick Start
+### Development
 
-**Using Make (recommended):**
 ```bash
 make dev
 ```
 
-**Without Make:**
-```bash
-# Terminal 1 - Frontend
-cd frontend && npm run dev
+Runs the Tauri shell with the Vite dev server (hot reload). Equivalent to
+`npm run tauri -- dev`.
 
-# Terminal 2 - Backend
-uv run fileviewer
+### Build a release app
+
+```bash
+make build
 ```
 
-Visit http://localhost:3030 (dev) or http://localhost:6060 (production)
+Produces a bundle under `src-tauri/target/release/bundle/` — on macOS a
+`my-docs.app` and a `.dmg`. Install by copying the `.app` into `/Applications`.
+Equivalent to `npm run tauri -- build`.
 
-### Development Mode
+## `mydocs://` deep links
 
-**With Make:**
-```bash
-make dev          # Run both servers
-make dev-frontend # Frontend only
-make dev-backend  # Backend only
+The app registers the `mydocs://` URL scheme. A link names a **project** by its
+name/folder, followed by a path relative to that project's root:
+
+```
+mydocs://<project>/<relative/path/to/file.md>
 ```
 
-**Without Make:**
-```bash
-# Frontend (port 3030)
-cd frontend && npm run dev
+For example `mydocs://aube_device/docs/reference/file.md` opens
+`docs/reference/file.md` in the `aube_device` project. The project name is
+matched case-insensitively against each project's slug, folder name, and title
+(so `aube_device`, `aube-device`, and `AubeDevice` all resolve). If no project
+matches, the app reports "project not found".
 
-# Backend (port 6060)
-uv run fileviewer
+Test one from a terminal:
+
+```bash
+open "mydocs://<project>/<relative/path>"
 ```
 
-### Production Mode
+## Data
 
-**With Make:**
-```bash
-make run
-```
+Projects, settings, favourites, and notes are stored in `~/.fileviewer/`
+(`projects.json`, `settings.json`, …) — the same files the original app used,
+so existing data is picked up as-is.
 
-**Without Make:**
-```bash
-# Build frontend
-cd frontend && npm run build
-
-# Copy to Flask static directory
-cp -r frontend/dist/* src/fileviewer/static/dist/
-
-# Run Flask
-uv run fileviewer
-```
-
-Visit http://localhost:6060
-
-## Development
-
-### Available Make Commands
-
-- `make help` - Show all available commands
-- `make venv` - Create a virtual environment (automatically run by install)
-- `make install` - Install all project dependencies (Python + Node.js)
-- `make dev` - Run development servers (React + Flask) with auto-reload
-- `make dev-frontend` - Run React dev server only
-- `make dev-backend` - Run Flask API server only
-- `make build` - Build React app for production
-- `make run` - Run in production mode
-- `make kill-ports` - Kill any processes on ports 3030 and 6060
-- `make clean` - Remove build artifacts and cache files
-- `make test` - Run tests
-- `make lint` - Run linting checks
-- `make format` - Format code with black
-
-### Project Structure
+## Project structure
 
 ```
 .
-├── frontend/                     # React frontend
+├── frontend/              # React + TypeScript + Vite UI
+│   └── src/
+│       ├── components/     # UI (FileTree, viewers, common, admin, …)
+│       ├── hooks/          # State/business logic (useFileTree, …)
+│       ├── services/       # invoke() wrappers (fileService, eventService, …)
+│       ├── store/          # Zustand stores
+│       └── types/
+├── src-tauri/             # Rust app core
 │   ├── src/
-│   │   ├── components/           # React components
-│   │   │   ├── common/           # Reusable UI components (Dropdown, Modal, etc.)
-│   │   │   ├── admin/            # Admin-specific components
-│   │   │   ├── viewers/          # File viewer components (Markdown, JSON, YAML)
-│   │   │   ├── FileTree/         # File tree browser
-│   │   │   ├── Layout.tsx        # Main app layout
-│   │   │   └── Admin.tsx         # Admin page
-│   │   ├── hooks/                # Custom React hooks (business logic)
-│   │   │   ├── useProjects.ts    # Project CRUD operations
-│   │   │   ├── useFileTree.ts    # File tree state management
-│   │   │   ├── useFileContent.ts # File loading
-│   │   │   └── useFileSystemEvents.ts # SSE file watching
-│   │   ├── services/             # API service layer
-│   │   │   ├── projectService.ts # Project API calls
-│   │   │   ├── fileService.ts    # File API calls
-│   │   │   └── eventService.ts   # SSE connection management
-│   │   ├── store/                # Zustand state stores
-│   │   │   ├── useAppStore.ts    # UI state (theme, panels)
-│   │   │   ├── useProjectStore.ts # Data state (projects, files)
-│   │   │   └── useFileTreeStore.ts # File tree cache
-│   │   ├── types/                # TypeScript types
-│   │   ├── App.tsx               # Root component
-│   │   └── main.tsx              # Entry point
-│   ├── vite.config.ts            # Vite configuration (proxy to Flask)
-│   └── package.json
-├── src/fileviewer/               # Python backend
-│   ├── server.py                 # Flask API server
-│   ├── project.py                # Project management
-│   ├── file_parser.py            # File parsing (Markdown, JSON, YAML)
-│   ├── watcher.py                # File system monitoring with SSE
-│   └── static/
-│       └── dist/                 # Built React app (production)
-├── Makefile                      # Build and run commands
-└── pyproject.toml                # Python dependencies
-
+│   │   ├── lib.rs          # Tauri setup: menu, deep link, watchers
+│   │   ├── commands.rs     # IPC commands (invoke targets)
+│   │   ├── menu.rs         # Native menu bar
+│   │   ├── engine/         # scan / watch / cache / parse
+│   │   └── store.rs        # reads ~/.fileviewer JSON
+│   └── tauri.conf.json
+├── docs/                  # Documentation + sample content
+└── Makefile
 ```
 
-## API Endpoints
-
-The Flask backend provides the following REST API endpoints:
-
-### Projects
-- `GET /api/projects` - List all projects
-- `POST /api/projects` - Create a new project
-- `PUT /api/projects/<id>` - Update a project
-- `DELETE /api/projects/<id>` - Delete a project
-
-### Files
-- `GET /api/projects/<project_id>/browse?path=<path>` - Browse files in a project directory
-- `GET /api/file?path=<path>` - Get file content and parsed structure
-
-### Events
-- `GET /api/events` - Server-Sent Events endpoint for real-time file system changes
-
-## Frontend Architecture
-
-The React frontend follows a clean separation of concerns pattern:
-
-- **Components** (UI layer) - Pure presentational components
-- **Hooks** (Business logic layer) - Custom hooks containing application logic
-- **Services** (Data layer) - API calls and external service communication
-- **Stores** (State layer) - Global state management with Zustand
+The frontend keeps a clean separation of concerns: components (UI) → hooks
+(logic) → services (`invoke()` calls into Rust) → stores (Zustand state).
