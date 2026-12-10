@@ -106,6 +106,20 @@ export function DeepLinkHandler() {
 
     let unlistenOpen: (() => void) | undefined;
     let unlistenForwarded: (() => void) | undefined;
+    let unlistenHttp: (() => void) | undefined;
+
+    // The local HTTP server (http://mydocs.localhost:6090/open?p=…) resolves the
+    // path on the Rust side and emits the matched project + relative path; we
+    // just navigate to it.
+    listen<{ groupSlug: string; subSlug: string; relPath: string }>('open-path', (e) => {
+      const { groupSlug, subSlug, relPath } = e.payload;
+      if (!groupSlug || !subSlug) return;
+      navigate(`/${groupSlug}/${subSlug}${relPath ? `/${relPath}` : ''}`);
+    })
+      .then((fn) => {
+        unlistenHttp = fn;
+      })
+      .catch(() => {});
 
     // URL the app was cold-started with (launched via the link).
     getCurrent()
@@ -132,6 +146,7 @@ export function DeepLinkHandler() {
     return () => {
       unlistenOpen?.();
       unlistenForwarded?.();
+      unlistenHttp?.();
     };
   }, [navigate]);
 

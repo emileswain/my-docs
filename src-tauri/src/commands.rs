@@ -59,60 +59,7 @@ pub fn get_groups() -> Vec<Value> {
 /// exist as folders under the project root. Returns one match per project.
 #[tauri::command]
 pub async fn find_relative_path(rel: String) -> Result<Value, String> {
-    run_blocking(move || {
-        // Drop a scheme://host prefix if the input is a URL.
-        let mut cleaned = rel.trim().to_string();
-        if let Some(idx) = cleaned.find("://") {
-            let after = &cleaned[idx + 3..];
-            cleaned = after.splitn(2, '/').nth(1).unwrap_or("").to_string();
-        }
-        // Normalise separators and drop leading ./ and / and empty segments.
-        let segments: Vec<&str> = cleaned
-            .trim_start_matches("./")
-            .split('/')
-            .filter(|s| !s.is_empty() && *s != "." && *s != "..")
-            .collect();
-        if segments.is_empty() {
-            return Ok(json!([]));
-        }
-
-        let mut matches = Vec::new();
-        for group in store::groups() {
-            let group_slug = group.get("slug").and_then(|v| v.as_str()).unwrap_or("");
-            let group_title = group.get("title").and_then(|v| v.as_str()).unwrap_or("");
-            let subs = match group.get("subprojects").and_then(|s| s.as_array()) {
-                Some(s) => s,
-                None => continue,
-            };
-            for sp in subs {
-                let path = sp.get("path").and_then(|v| v.as_str()).unwrap_or("");
-                if path.is_empty() {
-                    continue;
-                }
-                let root = Path::new(path);
-                // Longest trailing sub-path first: start index 0, then 1, ...
-                for start in 0..segments.len() {
-                    let candidate = segments[start..].join("/");
-                    let full = root.join(&candidate);
-                    if full.is_file() {
-                        matches.push(json!({
-                            "groupSlug": group_slug,
-                            "groupTitle": group_title,
-                            "subSlug": sp.get("slug").and_then(|v| v.as_str()).unwrap_or(""),
-                            "subTitle": sp.get("title").and_then(|v| v.as_str()).unwrap_or(""),
-                            "projectPath": path,
-                            "fullPath": full.to_string_lossy(),
-                            "name": full.file_name().and_then(|n| n.to_str()).unwrap_or(""),
-                            "relPath": candidate,
-                        }));
-                        break; // longest match for this project wins
-                    }
-                }
-            }
-        }
-        Ok(json!(matches))
-    })
-    .await
+    run_blocking(move || Ok(json!(crate::resolve::find_in_projects(&rel)))).await
 }
 
 /// GET /api/settings -> merged settings object.

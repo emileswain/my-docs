@@ -9,7 +9,9 @@
 mod commands;
 mod engine;
 mod file_types;
+mod httpd;
 mod menu;
+mod resolve;
 mod state;
 mod store;
 
@@ -115,6 +117,10 @@ pub fn run() {
             if let Some(w) = app.get_webview_window("main") {
                 let _ = w.show();
             }
+
+            // Loopback HTTP server so http://mydocs.localhost:6090/open?p=…
+            // links open a file in the app (clickable where mydocs:// isn't).
+            httpd::start(handle.clone());
 
             // Start the engine (watchers arm even with zero roots; the frontend
             // adds roots via `add_watch_root`).
