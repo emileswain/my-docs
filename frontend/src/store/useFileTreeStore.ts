@@ -39,6 +39,17 @@ interface FileTreeState {
   fileTreeCache: Record<string, FileTreeCache>;
   setFileTreeCache: (projectId: string, data: FileTreeCache) => void;
   mergeFolderItems: (projectId: string, folderPath: string, items: FileItem[]) => void;
+  /**
+   * Apply a batch of folder updates from a filesystem change, in one re-render.
+   * Each update either replaces a folder's listing (`items`) or, if the folder
+   * was deleted (`gone`), removes it and any cached descendants. `root` lets us
+   * keep `rootItems` in sync when the project root itself changed.
+   */
+  applyFolderUpdates: (
+    projectId: string,
+    root: string,
+    updates: Array<{ dir: string; items?: FileItem[]; gone?: boolean }>,
+  ) => void;
   clearCache: (projectId: string) => void;
   getCache: (projectId: string) => FileTreeCache | undefined;
 }
@@ -61,6 +72,31 @@ export const useFileTreeStore = create<FileTreeState>((set, get) => ({
       fileTreeCache: {
         ...state.fileTreeCache,
         [projectId]: { ...existing, cache },
+      },
+    };
+  }),
+
+  applyFolderUpdates: (projectId, root, updates) => set((state) => {
+    const existing = state.fileTreeCache[projectId];
+    if (!existing) return {};
+    const cache = new Map(existing.cache);
+    for (const { dir, items, gone } of updates) {
+      if (gone) {
+        // Drop the folder and every cached descendant under it.
+        cache.delete(dir);
+        const prefix = dir + '/';
+        for (const key of Array.from(cache.keys())) {
+          if (key.startsWith(prefix)) cache.delete(key);
+        }
+      } else if (items) {
+        cache.set(dir, items);
+      }
+    }
+    const rootItems = cache.get(root) ?? existing.rootItems;
+    return {
+      fileTreeCache: {
+        ...state.fileTreeCache,
+        [projectId]: { ...existing, cache, rootItems, lastUpdated: Date.now() },
       },
     };
   }),

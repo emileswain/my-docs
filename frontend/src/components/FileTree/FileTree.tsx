@@ -4,6 +4,7 @@ import { useProjectStore } from '../../store/useProjectStore';
 import { useAppStore } from '../../store/useAppStore';
 import { useFileTree } from '../../hooks/useFileTree';
 import { useFileSystemEvents } from '../../hooks/useFileSystemEvents';
+import type { FileSystemEvent } from '../../services/eventService';
 import { FileTreeItem } from './FileTreeItem';
 import { WatchedFiles } from './WatchedFiles';
 import { FavouriteFiles } from './FavouriteFiles';
@@ -64,6 +65,7 @@ export function FileTree({ onFileSelect }: FileTreeProps) {
     treeData,
     openFolders,
     loadFileTree,
+    applyFsChanges,
     toggleFolder,
     setOpenFolders,
   } = useFileTree(currentProject?.id || null);
@@ -75,15 +77,21 @@ export function FileTree({ onFileSelect }: FileTreeProps) {
     }
   }, [currentProject, loadFileTree]);
 
-  // Listen for file system changes with debounce
+  // Listen for file system changes and update incrementally. The Rust watcher
+  // already coalesces disk bursts into a debounced batch of paths; we add a
+  // short trailing debounce that accumulates paths across any back-to-back
+  // batches, then re-scan only the affected folders (not the whole tree).
   const debounceRef = useRef<ReturnType<typeof setTimeout>>(undefined);
-  const onFileSystemEvent = useCallback(() => {
+  const pendingPathsRef = useRef<Set<string>>(new Set());
+  const onFileSystemEvent = useCallback((event: FileSystemEvent) => {
+    for (const p of event.paths) pendingPathsRef.current.add(p);
     clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
-      console.log('File system change detected, refreshing cache...');
-      loadFileTree();
-    }, 300);
-  }, [loadFileTree]);
+      const paths = Array.from(pendingPathsRef.current);
+      pendingPathsRef.current.clear();
+      applyFsChanges(paths);
+    }, 250);
+  }, [applyFsChanges]);
   useFileSystemEvents(currentProject?.id || null, onFileSystemEvent);
 
   // Expand to show current file when it changes

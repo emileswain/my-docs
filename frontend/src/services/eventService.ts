@@ -2,7 +2,8 @@ import { listen, type UnlistenFn } from '@tauri-apps/api/event';
 
 export type FileSystemEvent = {
   type: string;
-  path: string;
+  /** All paths that changed in this debounced batch. */
+  paths: string[];
   /** Empty string means "unknown project" — treated as a broadcast. */
   project_id: string;
 }
@@ -43,14 +44,17 @@ export class EventService {
     this.connecting = true;
     try {
       // Replaces the SSE EventSource with the Rust watcher's `fs-change` event.
+      // The watcher already coalesces a burst of disk activity into one
+      // debounced batch of paths, so we forward the whole batch in a single
+      // event — subscribers update just the affected folders, not the tree.
       this.unlisten = await listen<FsChange>('fs-change', (event) => {
-        for (const path of event.payload.paths) {
-          // project_id is unknown at the engine level; '' = broadcast, and the
-          // hook treats it as matching any project.
-          this.handlers.forEach((handler) =>
-            handler({ type: 'change', path, project_id: '' })
-          );
-        }
+        const paths = event.payload.paths ?? [];
+        if (paths.length === 0) return;
+        // project_id is unknown at the engine level; '' = broadcast, and the
+        // hook treats it as matching any project.
+        this.handlers.forEach((handler) =>
+          handler({ type: 'change', paths, project_id: '' })
+        );
       });
     } catch (error) {
       console.error('Failed to subscribe to fs-change:', error);
